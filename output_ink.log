@@ -1,0 +1,101 @@
+/Users/mahdihanifi/Documents/GitHub/local_rag/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+--- Mermaid Code ---
+graph TD
+User[User (Telegram)]
+Bot[Telegram Bot (bot.py)]
+subgraph Core_Logic [Core Logic]
+Processor[File Processor (processor.py)]
+RAG[RAG Engine (rag.py)]
+DB_Interface[DB Interface (db.py)]
+end
+subgraph Database [PostgreSQL]
+Meta[Metadata Table]
+Struct[Structured Data (JSONB)]
+Vector[Vector Store (pgvector)]
+end
+LLM[OpenAI API (GPT-4 & Embeddings)]
+User -- Upload File --> Bot
+Bot -- File Path --> Processor
+Processor -- Extract Text/Data --> DB_Interface
+DB_Interface -- Save Metadata --> Meta
+Processor -- Structured (CSV/XLS) --> DB_Interface
+DB_Interface -- Save Rows --> Struct
+Processor -- Unstructured (PDF/DOCX) --> RAG
+RAG -- Generate Embeddings --> LLM
+LLM -- Embeddings --> RAG
+RAG -- Save Vectors --> DB_Interface
+DB_Interface -- Store --> Vector
+User -- Ask Question --> Bot
+Bot -- Query --> RAG
+RAG -- 1. Embed Query --> LLM
+LLM -- Vector --> RAG
+RAG -- 2. Search Similar --> DB_Interface
+DB_Interface -- Select Top K --> Vector
+Vector -- Context Chunks --> RAG
+RAG -- 3. Generate Answer (Context) --> LLM
+LLM -- Answer --> RAG
+RAG -- 1. Generate SQL --> LLM
+LLM -- SQL Query --> RAG
+RAG -- 2. Execute SQL --> DB_Interface
+DB_Interface -- Query --> Struct
+Struct -- Results --> RAG
+RAG -- Final Answer --> Bot
+Bot -- Reply --> User
+style User fill:#f9f,stroke:#333,stroke-width:2px
+style Database fill:#ccf,stroke:#333,stroke-width:2px
+style LLM fill:#ff9,stroke:#333,stroke-width:2px
+--------------------
+Mermaid diagram generated in rag_dataflow.mmd
+Downloading PNG from https://mermaid.ink/img/Z3JhcGggVEQKVXNlcltVc2VyIChUZWxlZ3JhbSldCkJvdFtUZWxlZ3JhbSBCb3QgKGJvdC5weSldCnN1YmdyYXBoIENvcmVfTG9naWMgW0NvcmUgTG9naWNdClByb2Nlc3NvcltGaWxlIFByb2Nlc3NvciAocHJvY2Vzc29yLnB5KV0KUkFHW1JBRyBFbmdpbmUgKHJhZy5weSldCkRCX0ludGVyZmFjZVtEQiBJbnRlcmZhY2UgKGRiLnB5KV0KZW5kCnN1YmdyYXBoIERhdGFiYXNlIFtQb3N0Z3JlU1FMXQpNZXRhW01ldGFkYXRhIFRhYmxlXQpTdHJ1Y3RbU3RydWN0dXJlZCBEYXRhIChKU09OQildClZlY3RvcltWZWN0b3IgU3RvcmUgKHBndmVjdG9yKV0KZW5kCkxMTVtPcGVuQUkgQVBJIChHUFQtNCAmIEVtYmVkZGluZ3MpXQpVc2VyIC0tIFVwbG9hZCBGaWxlIC0tPiBCb3QKQm90IC0tIEZpbGUgUGF0aCAtLT4gUHJvY2Vzc29yClByb2Nlc3NvciAtLSBFeHRyYWN0IFRleHQvRGF0YSAtLT4gREJfSW50ZXJmYWNlCkRCX0ludGVyZmFjZSAtLSBTYXZlIE1ldGFkYXRhIC0tPiBNZXRhClByb2Nlc3NvciAtLSBTdHJ1Y3R1cmVkIChDU1YvWExTKSAtLT4gREJfSW50ZXJmYWNlCkRCX0ludGVyZmFjZSAtLSBTYXZlIFJvd3MgLS0+IFN0cnVjdApQcm9jZXNzb3IgLS0gVW5zdHJ1Y3R1cmVkIChQREYvRE9DWCkgLS0+IFJBRwpSQUcgLS0gR2VuZXJhdGUgRW1iZWRkaW5ncyAtLT4gTExNCkxMTSAtLSBFbWJlZGRpbmdzIC0tPiBSQUcKUkFHIC0tIFNhdmUgVmVjdG9ycyAtLT4gREJfSW50ZXJmYWNlCkRCX0ludGVyZmFjZSAtLSBTdG9yZSAtLT4gVmVjdG9yClVzZXIgLS0gQXNrIFF1ZXN0aW9uIC0tPiBCb3QKQm90IC0tIFF1ZXJ5IC0tPiBSQUcKUkFHIC0tIDEuIEVtYmVkIFF1ZXJ5IC0tPiBMTE0KTExNIC0tIFZlY3RvciAtLT4gUkFHClJBRyAtLSAyLiBTZWFyY2ggU2ltaWxhciAtLT4gREJfSW50ZXJmYWNlCkRCX0ludGVyZmFjZSAtLSBTZWxlY3QgVG9wIEsgLS0+IFZlY3RvcgpWZWN0b3IgLS0gQ29udGV4dCBDaHVua3MgLS0+IFJBRwpSQUcgLS0gMy4gR2VuZXJhdGUgQW5zd2VyIChDb250ZXh0KSAtLT4gTExNCkxMTSAtLSBBbnN3ZXIgLS0+IFJBRwpSQUcgLS0gMS4gR2VuZXJhdGUgU1FMIC0tPiBMTE0KTExNIC0tIFNRTCBRdWVyeSAtLT4gUkFHClJBRyAtLSAyLiBFeGVjdXRlIFNRTCAtLT4gREJfSW50ZXJmYWNlCkRCX0ludGVyZmFjZSAtLSBRdWVyeSAtLT4gU3RydWN0ClN0cnVjdCAtLSBSZXN1bHRzIC0tPiBSQUcKUkFHIC0tIEZpbmFsIEFuc3dlciAtLT4gQm90CkJvdCAtLSBSZXBseSAtLT4gVXNlcgpzdHlsZSBVc2VyIGZpbGw6I2Y5ZixzdHJva2U6IzMzMyxzdHJva2Utd2lkdGg6MnB4CnN0eWxlIERhdGFiYXNlIGZpbGw6I2NjZixzdHJva2U6IzMzMyxzdHJva2Utd2lkdGg6MnB4CnN0eWxlIExMTSBmaWxsOiNmZjksc3Ryb2tlOiMzMzMsc3Ryb2tlLXdpZHRoOjJweA==...
+Successfully saved PNG to rag_dataflow.png
+Successfully saved PDF to rag_dataflow.pdf
+
+Copy the content below into a Mermaid live editor or a Markdown file:
+
+```mermaid
+graph TD
+User[User (Telegram)]
+Bot[Telegram Bot (bot.py)]
+subgraph Core_Logic [Core Logic]
+Processor[File Processor (processor.py)]
+RAG[RAG Engine (rag.py)]
+DB_Interface[DB Interface (db.py)]
+end
+subgraph Database [PostgreSQL]
+Meta[Metadata Table]
+Struct[Structured Data (JSONB)]
+Vector[Vector Store (pgvector)]
+end
+LLM[OpenAI API (GPT-4 & Embeddings)]
+User -- Upload File --> Bot
+Bot -- File Path --> Processor
+Processor -- Extract Text/Data --> DB_Interface
+DB_Interface -- Save Metadata --> Meta
+Processor -- Structured (CSV/XLS) --> DB_Interface
+DB_Interface -- Save Rows --> Struct
+Processor -- Unstructured (PDF/DOCX) --> RAG
+RAG -- Generate Embeddings --> LLM
+LLM -- Embeddings --> RAG
+RAG -- Save Vectors --> DB_Interface
+DB_Interface -- Store --> Vector
+User -- Ask Question --> Bot
+Bot -- Query --> RAG
+RAG -- 1. Embed Query --> LLM
+LLM -- Vector --> RAG
+RAG -- 2. Search Similar --> DB_Interface
+DB_Interface -- Select Top K --> Vector
+Vector -- Context Chunks --> RAG
+RAG -- 3. Generate Answer (Context) --> LLM
+LLM -- Answer --> RAG
+RAG -- 1. Generate SQL --> LLM
+LLM -- SQL Query --> RAG
+RAG -- 2. Execute SQL --> DB_Interface
+DB_Interface -- Query --> Struct
+Struct -- Results --> RAG
+RAG -- Final Answer --> Bot
+Bot -- Reply --> User
+style User fill:#f9f,stroke:#333,stroke-width:2px
+style Database fill:#ccf,stroke:#333,stroke-width:2px
+style LLM fill:#ff9,stroke:#333,stroke-width:2px
+```

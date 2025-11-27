@@ -1,0 +1,63 @@
+/Users/mahdihanifi/Documents/GitHub/local_rag/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+Mermaid diagram generated in rag_dataflow.mmd
+Downloading PDF from https://kroki.io/mermaid/pdf/eNqNVNtu4jAQfc9XjFR1FaSFasu-tA8rca3YpS0ltFspQpVJhhCR2pHtFPj7euwQAquteABfZubMnDPjJJLlK5j1vctLeBAxKu9ZoQzpD_wZZphI9t6Ye12hw_0RzAH8hdCtfGdMqlgkFqUnJL6NRZJGENIe7H7uTaSIUCkhw2GaIVRH8PP91iFNO3eh-cGAJylH8CVLnKHffRtxjXLJIgz7XagO4McL54I8PlTSZ5otmEIIJ0LpRGLwNJ5796hZSH-xMcOMLTKce4GWRaRDtxQSYxsM_u_g8aFrcF8w0qZyt0CgiZefJx_2XOYdj-_Dxxx5ZwSdyQj8u8ms-RO-weB9gXGc8kQZRyOwRR7xBJVOBYdhJjZWbmg24TnPBIvBKtRs_iKNSXQyOdWYXllDJd9BV3IabLVkkYYZbvWVTUTOdeGOVKSQgH0gVHqQOx2o0K5kPFqZwoFUjMEUu6Qi9C7H47Q13fxe8HL1Og4aZ2aeio2yrg7jGPeZqxrypD-86j_2Xh20GREaFXK7Q46SaaxJbV1MR6grVphjSy3YVuEaq86o2bae3FwI6URAf4VcL00nwX8qUO4aVUc7ag3myvX6pKXWtarHIB3xtdZ9lT9ajkItpsaunMsTZtctCJDJaAVB-p5mTJ5BzzxuGh-Rw586yyqBed7Gf6uhtyr4-h8x261DMzpcbej7UUY0Tosu7TX6wf_JV6jmDZ8C0dWxlAcBBluMilrYl-wPIOUwuoVMU1RFplW9WnOVC65wn22YcpbVWdU6PcU8c8g0F47rLjPj6Cmzor2lx5XdXixvlt_NFIg13l602-1y39yksV7dXufbMqL6uLmoKDorihQr0yxvvgz4BB806q0=...
+Failed to render PDF. Status code: 400
+Error 400: Unsupported output format: pdf for mermaid. Must be one of png or svg.
+
+Copy the content below into a Mermaid live editor or a Markdown file:
+
+```mermaid
+graph TD
+%% Nodes
+User[User (Telegram)]
+Bot[Telegram Bot (bot.py)]
+subgraph Core_Logic [Core Logic]
+Processor[File Processor (processor.py)]
+RAG[RAG Engine (rag.py)]
+DB_Interface[DB Interface (db.py)]
+end
+subgraph Database [PostgreSQL]
+Meta[Metadata Table]
+Struct[Structured Data (JSONB)]
+Vector[Vector Store (pgvector)]
+end
+LLM[OpenAI API (GPT-4 & Embeddings)]
+%% Data Ingestion Flow
+User -- Upload File --> Bot
+Bot -- File Path --> Processor
+Processor -- Extract Text/Data --> DB_Interface
+DB_Interface -- Save Metadata --> Meta
+%% Branching based on file type
+Processor -- Structured (CSV/XLS) --> DB_Interface
+DB_Interface -- Save Rows --> Struct
+Processor -- Unstructured (PDF/DOCX) --> RAG
+RAG -- Generate Embeddings --> LLM
+LLM -- Embeddings --> RAG
+RAG -- Save Vectors --> DB_Interface
+DB_Interface -- Store --> Vector
+%% RAG Workflow (Query)
+User -- Ask Question --> Bot
+Bot -- Query --> RAG
+%% Unstructured Query
+RAG -- 1. Embed Query --> LLM
+LLM -- Vector --> RAG
+RAG -- 2. Search Similar --> DB_Interface
+DB_Interface -- Select Top K --> Vector
+Vector -- Context Chunks --> RAG
+RAG -- 3. Generate Answer (Context) --> LLM
+LLM -- Answer --> RAG
+%% Structured Query
+RAG -- 1. Generate SQL --> LLM
+LLM -- SQL Query --> RAG
+RAG -- 2. Execute SQL --> DB_Interface
+DB_Interface -- Query --> Struct
+Struct -- Results --> RAG
+%% Response
+RAG -- Final Answer --> Bot
+Bot -- Reply --> User
+%% Styling
+style User fill:#f9f,stroke:#333,stroke-width:2px
+style Database fill:#ccf,stroke:#333,stroke-width:2px
+style LLM fill:#ff9,stroke:#333,stroke-width:2px
+```

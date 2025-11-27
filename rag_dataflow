@@ -1,0 +1,46 @@
+// RAG Dataflow
+digraph {
+	rankdir=TB
+	User [label="User (Telegram)" fillcolor="#ff99ff" shape=ellipse style=filled]
+	Bot [label="Telegram Bot (bot.py)" shape=box]
+	subgraph cluster_Core_Logic {
+		label="Core Logic"
+		Processor [label="File Processor (processor.py)"]
+		RAG [label="RAG Engine (rag.py)"]
+		DB_Interface [label="DB Interface (db.py)"]
+	}
+	subgraph cluster_Database {
+		fillcolor="#ccccff" label=PostgreSQL style=filled
+		Meta [label="Metadata Table"]
+		Struct [label="Structured Data (JSONB)"]
+		Vector [label="Vector Store (pgvector)"]
+	}
+	LLM [label="OpenAI API (GPT-4 & Embeddings)" fillcolor="#ffff99" shape=box style=filled]
+	User -> Bot [label="Upload File"]
+	Bot -> Processor [label="File Path"]
+	Processor -> DB_Interface [label="Extract Text/Data"]
+	DB_Interface -> Meta [label="Save Metadata"]
+	Processor -> DB_Interface [label="Structured (CSV/XLS)"]
+	DB_Interface -> Struct [label="Save Rows"]
+	Processor -> RAG [label="Unstructured (PDF/DOCX)"]
+	RAG -> LLM [label="Generate Embeddings"]
+	LLM -> RAG [label=Embeddings]
+	RAG -> DB_Interface [label="Save Vectors"]
+	DB_Interface -> Vector [label=Store]
+	User -> Bot [label="Ask Question"]
+	Bot -> RAG [label=Query]
+	RAG -> LLM [label="1. Embed Query"]
+	LLM -> RAG [label=Vector]
+	RAG -> DB_Interface [label="2. Search Similar"]
+	DB_Interface -> Vector [label="Select Top K"]
+	Vector -> RAG [label="Context Chunks"]
+	RAG -> LLM [label="3. Generate Answer (Context)"]
+	LLM -> RAG [label=Answer]
+	RAG -> LLM [label="1. Generate SQL"]
+	LLM -> RAG [label="SQL Query"]
+	RAG -> DB_Interface [label="2. Execute SQL"]
+	DB_Interface -> Struct [label=Query]
+	Struct -> RAG [label=Results]
+	RAG -> Bot [label="Final Answer"]
+	Bot -> User [label=Reply]
+}

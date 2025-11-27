@@ -1,0 +1,145 @@
+/Users/mahdihanifi/Documents/GitHub/local_rag/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+--- Mermaid Code ---
+graph TD
+    %% Nodes
+    User[User (Telegram)]
+    Bot[Telegram Bot (bot.py)]
+
+    subgraph Core_Logic [Core Logic]
+        Processor[File Processor (processor.py)]
+        RAG[RAG Engine (rag.py)]
+        DB_Interface[DB Interface (db.py)]
+    end
+
+    subgraph Database [PostgreSQL]
+        Meta[Metadata Table]
+        Struct[Structured Data (JSONB)]
+        Vector[Vector Store (pgvector)]
+    end
+
+    LLM[OpenAI API (GPT-4 & Embeddings)]
+
+    %% Data Ingestion Flow
+    User -- Upload File --> Bot
+    Bot -- File Path --> Processor
+    Processor -- Extract Text/Data --> DB_Interface
+    DB_Interface -- Save Metadata --> Meta
+
+    %% Branching based on file type
+    Processor -- Structured (CSV/XLS) --> DB_Interface
+    DB_Interface -- Save Rows --> Struct
+
+    Processor -- Unstructured (PDF/DOCX) --> RAG
+    RAG -- Generate Embeddings --> LLM
+    LLM -- Embeddings --> RAG
+    RAG -- Save Vectors --> DB_Interface
+    DB_Interface -- Store --> Vector
+
+    %% RAG Workflow (Query)
+    User -- Ask Question --> Bot
+    Bot -- Query --> RAG
+
+    %% Unstructured Query
+    RAG -- 1. Embed Query --> LLM
+    LLM -- Vector --> RAG
+    RAG -- 2. Search Similar --> DB_Interface
+    DB_Interface -- Select Top K --> Vector
+    Vector -- Context Chunks --> RAG
+    RAG -- 3. Generate Answer (Context) --> LLM
+    LLM -- Answer --> RAG
+
+    %% Structured Query
+    RAG -- 1. Generate SQL --> LLM
+    LLM -- SQL Query --> RAG
+    RAG -- 2. Execute SQL --> DB_Interface
+    DB_Interface -- Query --> Struct
+    Struct -- Results --> RAG
+
+    %% Response
+    RAG -- Final Answer --> Bot
+    Bot -- Reply --> User
+
+    %% Styling
+    style User fill:#f9f,stroke:#333,stroke-width:2px
+    style Database fill:#ccf,stroke:#333,stroke-width:2px
+    style LLM fill:#ff9,stroke:#333,stroke-width:2px
+--------------------
+Mermaid diagram generated in rag_dataflow.mmd
+Downloading PNG from https://kroki.io/mermaid/png/eNqVVNtu2kAQfecrRopSGamAGvqSPFTiGtGShGCSRrKqaLEHY-HsWrvrAH_fvfgelFJL4N2dOXM5c7whJ8kWVuMWqOfyEu5ZgMJsngRyT_-Bs8IYQ07e2n-MZciklx_pDThrJrvJUZmNXaTr0IQdMY6vcxZGPnh6DWZtg-hnwZmPQjDuTaMYyy04Sb60YXPAcnDrqR9MaBhRBIeTsO4wHr7OqES-IT564yEUG3CCdemKNGiUOiaSrIlA8BZMyJCj-zgvw96hJJ7-C5QbrMg6xtLoSp760rOvlGNggoHz0324H1Zqe0ZfqlbtS6E0IU4Svpt9s7D5_M57SJAOZjBYzMC5Xaw63-ELTN7WGAQRDUXOthqayTejIQoZMQrTmO2LEUKnA09JzEgAhuRO54eeWT5IbbbkE7k1xmIKrdqItOPkIDnxJazwIHsmqQZUOW81h6BhLnlHKNjTEL0pqh9yQv2tagn0AAJQHWx0RfKY4McaKjQ7I_e59zJ32_9RxpLthXG3cVofEzxRUUmxGE9744fRi82htNfKdKhdb5EiJxIrUzFuanj5EA1tdWsjiCnLikKc2YiRjna1sIJJHfE347uNEgA4jynyY7smhIHYgTq2MjmhBAMpiszD1hgxLtX6v3VtgxVwo_9M8Sd6v-qCi4T7W3Cjtygm_EwC1OWjZcgS-FXlofzKtNeIKcxBwmib0t1J6vvdcoQDKvb6rstQ7VONZD5NftzP2SlSqCvlVFR9XCe-ztDkgH5agf-TnjJYJvLyltLmJYo0luJDG-o8YVRgNf00oiSu9t0QzBKT2KbSEqswcoyV3u0Vq9ZoFag-6_jmYnO9-aoExXZ4c9Hv97N1Zx8FcntzlRwqqOJWtkjfPxupuc3Sba4_Bf0FXIYHqg==...
+Failed to render PNG. Status code: 400
+Error 400: SyntaxError: Parse error on line 2:
+...ph TD    User[User (Telegram)]    Bot[
+----------------------^
+Expecting 'SQE', 'DOUBLECIRCLEEND', 'PE', '-)', 'STADIUMEND', 'SUBROUTINEEND', 'PIPE', 'CYLINDEREND', 'DIAMOND_STOP', 'TAGEND', 'TRAPEND', 'INVTRAPEND', 'UNICODE_TEXT', 'TEXT', 'TAGSTART', got 'PS'
+Error: Syntax error in graph
+    at Worker.convert (file:///usr/local/kroki/src/worker.js:44:15)
+    at async file:///usr/local/kroki/src/index.js:31:28
+
+Copy the content below into a Mermaid live editor or a Markdown file:
+
+```mermaid
+graph TD
+    %% Nodes
+    User[User (Telegram)]
+    Bot[Telegram Bot (bot.py)]
+
+    subgraph Core_Logic [Core Logic]
+        Processor[File Processor (processor.py)]
+        RAG[RAG Engine (rag.py)]
+        DB_Interface[DB Interface (db.py)]
+    end
+
+    subgraph Database [PostgreSQL]
+        Meta[Metadata Table]
+        Struct[Structured Data (JSONB)]
+        Vector[Vector Store (pgvector)]
+    end
+
+    LLM[OpenAI API (GPT-4 & Embeddings)]
+
+    %% Data Ingestion Flow
+    User -- Upload File --> Bot
+    Bot -- File Path --> Processor
+    Processor -- Extract Text/Data --> DB_Interface
+    DB_Interface -- Save Metadata --> Meta
+
+    %% Branching based on file type
+    Processor -- Structured (CSV/XLS) --> DB_Interface
+    DB_Interface -- Save Rows --> Struct
+
+    Processor -- Unstructured (PDF/DOCX) --> RAG
+    RAG -- Generate Embeddings --> LLM
+    LLM -- Embeddings --> RAG
+    RAG -- Save Vectors --> DB_Interface
+    DB_Interface -- Store --> Vector
+
+    %% RAG Workflow (Query)
+    User -- Ask Question --> Bot
+    Bot -- Query --> RAG
+
+    %% Unstructured Query
+    RAG -- 1. Embed Query --> LLM
+    LLM -- Vector --> RAG
+    RAG -- 2. Search Similar --> DB_Interface
+    DB_Interface -- Select Top K --> Vector
+    Vector -- Context Chunks --> RAG
+    RAG -- 3. Generate Answer (Context) --> LLM
+    LLM -- Answer --> RAG
+
+    %% Structured Query
+    RAG -- 1. Generate SQL --> LLM
+    LLM -- SQL Query --> RAG
+    RAG -- 2. Execute SQL --> DB_Interface
+    DB_Interface -- Query --> Struct
+    Struct -- Results --> RAG
+
+    %% Response
+    RAG -- Final Answer --> Bot
+    Bot -- Reply --> User
+
+    %% Styling
+    style User fill:#f9f,stroke:#333,stroke-width:2px
+    style Database fill:#ccf,stroke:#333,stroke-width:2px
+    style LLM fill:#ff9,stroke:#333,stroke-width:2px
+```
