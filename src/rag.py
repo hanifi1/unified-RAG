@@ -1,7 +1,7 @@
 import os
 import openai
 import logging
-from .db import get_db_connection, search_vectors
+from db import get_db_connection, search_vectors, get_all_files
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -9,6 +9,115 @@ logger = logging.getLogger(__name__)
 
 # Initialize OpenAI client
 client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
+def route_query(user_query, user_id):
+    """
+    Determines if the query is about a specific file and which one.
+    Returns: (file_id, file_type, intent) or (None, None, None)
+    intent can be 'query' or 'describe'
+    """
+    try:
+        files = get_all_files(user_id)
+        if not files:
+            return None, None, None
+            
+        files_info = "\n".join([f"ID: {f[0]}, Name: {f[1]}, Type: {f[2]}" for f in files])
+        
+        system_prompt = f"""You are a query router. Your job is to determine if a user's question is about a specific file from the list below.
+        
+Available Files:
+{files_info}
+
+Rules:
+1. If the user mentions a specific file name or content clearly related to one of the structured files (CSV, XLS, XLSX), return the File ID and 'structured'.
+2. If the user asks about a PDF, DOCX, or TXT file, return the File ID and 'unstructured'.
+3. If the user explicitly asks to "describe", "what is", "tell me about", "summarize", or "explain" a specific document/ID, return the intent as 'describe'. Otherwise, default to 'query'.
+4. If it's ambiguous or a general question, return 'None'.
+
+Return ONLY the result in this format: ID, TYPE, INTENT
+Example: 2, structured, query
+Example: 3, unstructured, describe
+Example: None
+"""
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_query}
+            ],
+            temperature=0
+        )
+        
+        result = response.choices[0].message.content.strip()
+        logger.info(f"Router decision: {result}")
+        
+        if "None" in result or "," not in result:
+            return None, None, None
+            
+        parts = result.split(',')
+        if len(parts) == 3:
+            file_id_str, query_type, intent = parts
+            return int(file_id_str.strip()), query_type.strip().lower(), intent.strip().lower()
+        elif len(parts) == 2:
+            # Backwards compatibility if LLM forgets intent
+            file_id_str, query_type = parts
+            return int(file_id_str.strip()), query_type.strip().lower(), 'query'
+        else:
+            return None, None, None
+        
+    except Exception as e:
+        logger.error(f"Error in routing: {e}")
+        return None, None, None
+
+def get_file_summary(file_id):
+    """Retrieves metadata and a content preview for a file."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        
+        # 1. Get Metadata
+        cur.execute("SELECT filename, file_type, upload_date FROM file_metadata WHERE id = %s", (file_id,))
+        meta = cur.fetchone()
+        if not meta:
+            return "File not found."
+            
+        filename, file_type, upload_date = meta
+        summary = f"📄 **Document Summary**\n\n"
+        summary += f"**Filename:** {filename}\n"
+        summary += f"**Type:** {file_type.upper()}\n"
+        summary += f"**Uploaded:** {upload_date.strftime('%Y-%m-%d %H:%M')}\n\n"
+        
+        # 2. Get Content Preview
+        summary += "**Content Preview:**\n"
+        
+        if file_type in ['csv', 'xls', 'xlsx']:
+            # Structured: Get first 3 rows
+            cur.execute("SELECT data FROM structured_records WHERE file_id = %s ORDER BY row_index LIMIT 3", (file_id,))
+            rows = cur.fetchall()
+            if rows:
+                for i, row in enumerate(rows):
+                    summary += f"Row {i+1}: {row[0]}\n"
+            else:
+                summary += "No data records found.\n"
+        else:
+            # Unstructured: Get 2 random chunks
+            cur.execute("SELECT content_chunk FROM document_embeddings WHERE file_id = %s LIMIT 2", (file_id,))
+            chunks = cur.fetchall()
+            if chunks:
+                for i, chunk in enumerate(chunks):
+                    # Truncate chunk if too long
+                    text = chunk[0][:200] + "..." if len(chunk[0]) > 200 else chunk[0]
+                    summary += f"Chunk {i+1}: \"{text}\"\n\n"
+            else:
+                summary += "No text content found.\n"
+                
+        return summary
+        
+    except Exception as e:
+        logger.error(f"Error getting file summary: {e}")
+        return f"Error retrieving summary: {e}"
+    finally:
+        conn.close()
 
 def generate_embedding(text):
     """Generates an embedding for the given text using OpenAI."""

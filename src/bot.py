@@ -1,12 +1,16 @@
 import os
 import logging
 import asyncio
+from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters
 
-from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection
+# Load environment variables from .env file
+load_dotenv()
+
+from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection, get_all_files
 from processor import process_file
-from rag import generate_embedding, handle_unstructured_query, handle_structured_query
+from rag import generate_embedding, handle_unstructured_query, handle_structured_query, route_query, get_file_summary
 
 # Configure logging
 logging.basicConfig(
@@ -28,6 +32,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 Commands:
 /start - Start the bot
 /help - Show this help message
+/list - Show all uploaded documents
 /sql <file_id> <query> - Query a structured file (CSV/Excel) using natural language.
         """
     )
@@ -84,14 +89,116 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if os.path.exists(file_path):
             os.remove(file_path)
 
+async def list_files_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Lists all uploaded documents."""
+    try:
+        user_id = update.effective_user.id
+        files = get_all_files(user_id)
+        
+        if not files:
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text="📁 No documents uploaded yet. Upload a file to get started!"
+            )
+            return
+        
+        import html
+        # Format the file list
+        message = "📚 <b>Your Uploaded Documents:</b>\n\n"
+        for file_id, filename, file_type, uploaded_at in files:
+            # Format timestamp
+            timestamp = uploaded_at.strftime("%Y-%m-%d %H:%M")
+            # Escape HTML special characters
+            safe_filename = html.escape(filename)
+            message += f"🔹 <b>ID {file_id}</b>: {safe_filename}\n"
+            message += f"   Type: {file_type.upper()} | Uploaded: {timestamp}\n\n"
+        
+        message += "\n💡 <i>Tip: Ask me questions about these documents!</i>"
+        
+        try:
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text=message,
+                parse_mode="HTML"
+            )
+        except Exception as e:
+            logger.error(f"HTML parsing failed, falling back to plain text: {e}")
+            # Fallback to plain text
+            plain_message = message.replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", "")
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text=plain_message
+            )
+            
+    except Exception as e:
+        logger.error(f"Error in list_files_command: {e}")
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text=f"Error retrieving files: {e}"
+        )
+
+async def delete_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Deletes a file by ID."""
+    try:
+        args = context.args
+        if not args:
+            await context.bot.send_message(chat_id=update.effective_chat.id, text="Usage: /delete <file_id>")
+            return
+            
+        file_id = int(args[0])
+        user_id = update.effective_user.id
+        
+        success, message = delete_file(file_id, user_id)
+        await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
+        
+    except ValueError:
+        await context.bot.send_message(chat_id=update.effective_chat.id, text="Invalid file ID. It must be a number.")
+    except Exception as e:
+        logger.error(f"Error in delete_command: {e}")
+        await context.bot.send_message(chat_id=update.effective_chat.id, text=f"Error: {e}")
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.message.text:
+        return
+
     user_query = update.message.text
+    user_id = update.effective_user.id
     
-    # Default to unstructured RAG
+    # Check for natural language delete requests
+    lower_query = user_query.lower()
+    if "delete" in lower_query or "remove" in lower_query:
+        # Extraction logic: look for "file", "document", "doc", "id" followed by a number
+        import re
+        # Matches: "delete file 1", "delete id 1", "remove doc 1", "delete 1"
+        match = re.search(r'(?:delete|remove)\s+(?:file|document|doc|id)?\s*(\d+)', lower_query)
+        if match:
+            file_id = int(match.group(1))
+            success, message = delete_file(file_id, user_id)
+            await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
+            return
+
+    # Check if user is asking about documents
+    if any(keyword in lower_query for keyword in ["what documents", "what files", "list documents", "list files", "show documents", "show files"]):
+        await list_files_command(update, context)
+        return
+    
     await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-    response = handle_unstructured_query(user_query)
     
-    await context.bot.send_message(chat_id=update.effective_chat.id, text=response)
+    # Use intelligent routing
+    file_id, query_type, intent = route_query(user_query, user_id)
+    
+    if intent == 'describe' and file_id:
+        logger.info(f"Routing to summary handler for file {file_id}")
+        response = get_file_summary(file_id)
+    elif file_id and query_type == 'structured':
+        logger.info(f"Routing to structured handler for file {file_id}")
+        response = handle_structured_query(user_query, file_id)
+    else:
+        # Default to unstructured RAG (vector search)
+        logger.info("Routing to unstructured handler")
+        response = handle_unstructured_query(user_query)
+    
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=response, parse_mode="Markdown")
 
 async def sql_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
@@ -126,12 +233,16 @@ if __name__ == '__main__':
     
     start_handler = CommandHandler('start', start)
     help_handler = CommandHandler('help', help_command)
+    list_handler = CommandHandler('list', list_files_command)
+    delete_handler = CommandHandler('delete', delete_command)
     sql_handler = CommandHandler('sql', sql_command)
     doc_handler = MessageHandler(filters.Document.ALL, handle_document)
     msg_handler = MessageHandler(filters.TEXT & (~filters.COMMAND), handle_message)
     
     application.add_handler(start_handler)
     application.add_handler(help_handler)
+    application.add_handler(list_handler)
+    application.add_handler(delete_handler)
     application.add_handler(sql_handler)
     application.add_handler(doc_handler)
     application.add_handler(msg_handler)

@@ -63,6 +63,70 @@ def save_file_metadata(filename, file_type, user_id):
     finally:
         conn.close()
 
+def get_all_files(user_id=None):
+    """Retrieves all uploaded files, optionally filtered by user_id."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        if user_id:
+            cur.execute(
+                """
+                SELECT id, filename, file_type, upload_date
+                FROM file_metadata
+                WHERE user_id = %s
+                ORDER BY upload_date DESC;
+                """,
+                (user_id,)
+            )
+        else:
+            cur.execute(
+                """
+                SELECT id, filename, file_type, upload_date
+                FROM file_metadata
+                ORDER BY upload_date DESC;
+                """
+            )
+        results = cur.fetchall()
+        return results
+    except Exception as e:
+        logger.error(f"Error retrieving files: {e}")
+        return []
+    finally:
+        conn.close()
+
+def delete_file(file_id, user_id):
+    """Deletes a file and all associated data."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        # Check if file exists and belongs to user
+        cur.execute(
+            "SELECT filename FROM file_metadata WHERE id = %s AND user_id = %s",
+            (file_id, user_id)
+        )
+        result = cur.fetchone()
+        
+        if not result:
+            return False, "File not found or access denied."
+            
+        filename = result[0]
+        
+        # Delete file (CASCADE will handle related data)
+        cur.execute(
+            "DELETE FROM file_metadata WHERE id = %s",
+            (file_id,)
+        )
+        conn.commit()
+        logger.info(f"Deleted file {file_id} ({filename})")
+        return True, f"File '{filename}' (ID: {file_id}) has been deleted."
+        
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error deleting file: {e}")
+        return False, f"Error deleting file: {e}"
+    finally:
+        conn.close()
+
 def save_structured_data(file_id, data_rows):
     """Saves structured data (list of dicts) to the database."""
     conn = get_db_connection()
@@ -123,19 +187,24 @@ def search_vectors(query_embedding, limit=5):
         # Ensure pgvector is registered
         register_vector(conn)
         
+        # Convert the embedding list to a string format that PostgreSQL can cast to vector
+        # pgvector expects the embedding to be properly registered
         cur.execute(
             """
-            SELECT content_chunk, 1 - (embedding <=> %s) AS similarity
+            SELECT content_chunk, 1 - (embedding <=> %s::vector) AS similarity
             FROM document_embeddings
-            ORDER BY embedding <=> %s
+            ORDER BY embedding <=> %s::vector
             LIMIT %s;
             """,
             (query_embedding, query_embedding, limit)
         )
         results = cur.fetchall()
+        logger.info(f"Vector search returned {len(results)} results")
         return results
     except Exception as e:
         logger.error(f"Error searching vectors: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
         return []
     finally:
         conn.close()

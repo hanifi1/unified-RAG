@@ -41,8 +41,21 @@ This project implements an AI agent that can ingest various file types (PDF, DOC
 
 ## Running the Bot
 
+Make sure your `.env` file is configured with all required credentials, then run:
+
 ```bash
+# Load environment variables and run the bot
 python src/bot.py
+```
+
+**Note**: The bot automatically loads environment variables from `.env` if you have `python-dotenv` installed. If not, install it:
+```bash
+pip install python-dotenv
+```
+
+Or manually export the variables before running:
+```bash
+export $(cat .env | xargs) && python src/bot.py
 ```
 
 ## Usage
