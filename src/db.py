@@ -208,3 +208,51 @@ def search_vectors(query_embedding, limit=5):
         return []
     finally:
         conn.close()
+
+def save_file_schema(file_id, schema_info):
+    """
+    Saves the schema (column names and types) for a file.
+    schema_info: List of tuples (column_name, data_type) or dicts
+    """
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        args_list = [
+            (file_id, col, dtype) for col, dtype in schema_info
+        ]
+        cur.executemany(
+            """
+            INSERT INTO file_schemas (file_id, column_name, data_type)
+            VALUES (%s, %s, %s);
+            """,
+            args_list
+        )
+        conn.commit()
+        logger.info(f"Saved schema for file {file_id}.")
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error saving file schema: {e}")
+        raise
+    finally:
+        conn.close()
+
+def get_file_schema(file_id):
+    """Retrieves the schema for a file."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT column_name, data_type
+            FROM file_schemas
+            WHERE file_id = %s;
+            """,
+            (file_id,)
+        )
+        results = cur.fetchall()
+        return results
+    except Exception as e:
+        logger.error(f"Error retrieving file schema: {e}")
+        return []
+    finally:
+        conn.close()

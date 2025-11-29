@@ -1,7 +1,7 @@
 import os
 import openai
 import logging
-from db import get_db_connection, search_vectors, get_all_files
+from db import get_db_connection, search_vectors, get_all_files, get_file_schema
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -82,13 +82,15 @@ def get_file_summary(file_id):
             return "File not found."
             
         filename, file_type, upload_date = meta
-        summary = f"📄 **Document Summary**\n\n"
-        summary += f"**Filename:** {filename}\n"
-        summary += f"**Type:** {file_type.upper()}\n"
-        summary += f"**Uploaded:** {upload_date.strftime('%Y-%m-%d %H:%M')}\n\n"
+        # Escape underscores for Markdown
+        safe_filename = filename.replace("_", "\\_")
+        summary = f"📄 *Document Summary*\n\n"
+        summary += f"*Filename:* {safe_filename}\n"
+        summary += f"*Type:* {file_type.upper()}\n"
+        summary += f"*Uploaded:* {upload_date.strftime('%Y-%m-%d %H:%M')}\n\n"
         
         # 2. Get Content Preview
-        summary += "**Content Preview:**\n"
+        summary += "*Content Preview:*\n"
         
         if file_type in ['csv', 'xls', 'xlsx']:
             # Structured: Get first 3 rows
@@ -146,7 +148,7 @@ def query_llm(system_prompt, user_query):
         logger.error(f"Error querying LLM: {e}")
         return "Sorry, I encountered an error processing your request."
 
-def handle_unstructured_query(user_query):
+def handle_unstructured_query(user_query, history=None):
     """
     Handles queries for unstructured data (RAG).
     1. Generate embedding for query.
@@ -163,10 +165,14 @@ def handle_unstructured_query(user_query):
         
         context = "\n\n".join([row[0] for row in results])
         
+        history_text = ""
+        if history:
+            history_text = "Conversation History:\n" + "\n".join([f"{msg['role']}: {msg['content']}" for msg in history]) + "\n\n"
+        
         system_prompt = f"""You are a helpful assistant. Use the following context to answer the user's question.
 If the answer is not in the context, say you don't know.
 
-Context:
+{history_text}Context:
 {context}
 """
         return query_llm(system_prompt, user_query)
@@ -174,7 +180,7 @@ Context:
         logger.error(f"Error in handle_unstructured_query: {e}")
         return "An error occurred while searching documents."
 
-def handle_structured_query(user_query, file_id):
+def handle_structured_query(user_query, file_id, history=None):
     """
     Handles queries for structured data (Text-to-SQL).
     1. Fetch schema/sample data for the file.
@@ -186,15 +192,26 @@ def handle_structured_query(user_query, file_id):
     try:
         cur = conn.cursor()
         
-        # Get a sample row to understand the structure
-        cur.execute("SELECT data FROM structured_records WHERE file_id = %s LIMIT 1;", (file_id,))
-        result = cur.fetchone()
+        # Get schema from database
+        schema_rows = get_file_schema(file_id)
         
-        if not result:
-            return "No data found for this file."
+        if not schema_rows:
+            # Fallback to old method if no schema found (e.g. old files)
+            cur.execute("SELECT data FROM structured_records WHERE file_id = %s LIMIT 1;", (file_id,))
+            result = cur.fetchone()
+            if not result:
+                return "No data found for this file."
+            sample_data = result[0]
+            keys = list(sample_data.keys())
+            schema_desc = f"JSON objects with keys: {keys}"
+        else:
+            # Format schema for prompt
+            # schema_rows is list of (column_name, data_type)
+            schema_desc = "Columns:\n" + "\n".join([f"- {col} ({dtype})" for col, dtype in schema_rows])
         
-        sample_data = result[0]
-        keys = list(sample_data.keys())
+        history_text = ""
+        if history:
+            history_text = "Conversation History:\n" + "\n".join([f"{msg['role']}: {msg['content']}" for msg in history]) + "\n\n"
         
         # Construct prompt for SQL generation
         # We are querying the 'structured_records' table which has a 'data' JSONB column.
@@ -204,12 +221,20 @@ def handle_structured_query(user_query, file_id):
         system_prompt = f"""You are a SQL expert. Convert the user's question into a PostgreSQL query.
 The table name is `structured_records`.
 It has columns: `id`, `file_id`, `row_index`, `data` (JSONB).
-The `data` column contains JSON objects with keys: {keys}.
+The `data` column contains the structured data.
 The `file_id` is {file_id}.
 
-Return ONLY the SQL query. Do not include markdown formatting or explanations.
-The query should extract values from the `data` column using JSON operators (->>).
-Example: SELECT data->>'Age' FROM structured_records WHERE file_id = {file_id} AND (data->>'Name')::text = 'John';
+Schema of the data inside the JSONB column:
+{schema_desc}
+
+{history_text}Return ONLY the SQL query. Do not include markdown formatting or explanations.
+Rules:
+1. The query should extract values from the `data` column using JSON operators (->>).
+2. **ALWAYS CAST** numerical values to `numeric` or `int` before performing arithmetic or aggregation (e.g. `SUM((data->>'Price')::numeric)`).
+3. JSON keys are **Case Sensitive**. Use the exact column names from the schema.
+4. Filter by `file_id = {file_id}`.
+
+Example: SELECT SUM((data->>'Price')::numeric) FROM structured_records WHERE file_id = {file_id};
 """
         sql_query = query_llm(system_prompt, user_query)
         sql_query = sql_query.strip().replace("```sql", "").replace("```", "")
