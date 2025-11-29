@@ -29,7 +29,7 @@ Available Files:
 {files_info}
 
 Rules:
-1. If the user mentions a specific file name or content clearly related to one of the structured files (CSV, XLS, XLSX), return the File ID and 'structured'.
+1. If the user mentions a specific file name OR a keyword that partially matches a file name (e.g. "Zara" for "Zara_Sales_Analysis.csv"), return the File ID and 'structured' (for CSV/XLS) or 'unstructured' (for PDF/DOC).
 2. If the user asks about a PDF, DOCX, or TXT file, return the File ID and 'unstructured'.
 3. If the user explicitly asks to "describe", "what is", "tell me about", "summarize", or "explain" a specific document/ID, return the intent as 'describe'. Otherwise, default to 'query'.
 4. If it's ambiguous or a general question, return 'None'.
