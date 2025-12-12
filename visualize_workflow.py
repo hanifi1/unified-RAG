@@ -137,6 +137,15 @@ with Diagram("Query Processing Flow", filename="rag_query", show=False, directio
         get_summary = Python("get_file_summary")
         fetch_meta = Python("Fetch metadata\n+ content preview")
     
+    with Cluster("Global Search Path"):
+        extract_kw = Python("extract_keywords")
+        global_search = Python("search_structured_files\n(Scan all CSVs)")
+
+    with Cluster("CSV Export Path"):
+        check_limit = Python("Check Truncation\n(>25 rows)")
+        csv_button = Custom("Download Button", "./rag_query.png") # Placeholder icon or just node
+        gen_csv = Python("execute_sql_to_csv")
+
     db = PostgreSQL("Database")
     response = Python("Send Response")
     
@@ -150,14 +159,27 @@ with Diagram("Query Processing Flow", filename="rag_query", show=False, directio
     get_schema >> build_prompt
     build_prompt >> gen_sql
     gen_sql >> exec_sql >> db
-    exec_sql >> response
+    exec_sql >> check_limit
+    check_limit >> response
     
+    # CSV Flow
+    check_limit >> Edge(label="If truncated") >> csv_button
+    user >> Edge(label="Click Download") >> csv_button
+    csv_button >> gen_csv >> db
+    gen_csv >> response
+
     # Unstructured
     llm_router >> Edge(label="Unstructured") >> gen_embed
     gen_embed >> vector_search >> db
     vector_search >> build_context
     build_context >> gen_answer
     gen_answer >> response
+    
+    # Global Search Intersection
+    # If unstructured fails or finds nothing, or as supplement
+    gen_answer >> Edge(label="Fallback/Supplement") >> extract_kw
+    extract_kw >> global_search >> db
+    global_search >> response
     
     # Describe
     llm_router >> Edge(label="Describe") >> get_summary
