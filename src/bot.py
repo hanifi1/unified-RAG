@@ -10,7 +10,7 @@ load_dotenv()
 
 from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection, get_all_files, delete_file, save_file_schema, check_file_exists
 from processor import process_file
-from rag import generate_embedding, handle_unstructured_query, handle_structured_query, route_query, get_file_summary
+from rag import generate_embedding, handle_unstructured_query, handle_structured_query, route_query, get_file_summary, validate_and_enrich
 
 # Configure logging
 logging.basicConfig(
@@ -302,6 +302,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
             
+            # Validate and Enrich (Structured)
+            logger.info("Validating structured response...")
+            response = validate_and_enrich(user_query, response, context=None)
+
             # Send message immediately for structured queries to include the button
             try:
                 await update.message.reply_text(response, parse_mode="Markdown", reply_markup=reply_markup)
@@ -345,6 +349,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Add bot response to memory with sources
         # Only add if response was not sent immediately (i.e., not a structured query with button)
         if not (file_id and query_type == 'structured'):
+            
+            # Validate and Enrich (Unstructured/Standard)
+            logger.info("Validating unstructured response...")
+            response = validate_and_enrich(user_query, response, context=user_memory[user_id][:-1])
+
             user_memory[user_id].append({"role": "assistant", "content": response, "sources": source_ids})
             
             try:

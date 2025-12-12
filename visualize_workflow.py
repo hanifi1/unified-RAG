@@ -146,6 +146,9 @@ with Diagram("Query Processing Flow", filename="rag_query", show=False, directio
         csv_button = Custom("Download Button", "./rag_query.png") # Placeholder icon or just node
         gen_csv = Python("execute_sql_to_csv")
 
+    with Cluster("Validator & Insight Layer"):
+        validator = Python("validate_and_enrich\n(QA + Insights)")
+
     db = PostgreSQL("Database")
     response = Python("Send Response")
     
@@ -160,32 +163,36 @@ with Diagram("Query Processing Flow", filename="rag_query", show=False, directio
     build_prompt >> gen_sql
     gen_sql >> exec_sql >> db
     exec_sql >> check_limit
-    check_limit >> response
+    
+    # Structured Response Flow
+    check_limit >> Edge(label="Normal Response") >> validator
     
     # CSV Flow
     check_limit >> Edge(label="If truncated") >> csv_button
     user >> Edge(label="Click Download") >> csv_button
     csv_button >> gen_csv >> db
-    gen_csv >> response
+    gen_csv >> response # CSV download bypasses validator usually
 
     # Unstructured
     llm_router >> Edge(label="Unstructured") >> gen_embed
     gen_embed >> vector_search >> db
     vector_search >> build_context
     build_context >> gen_answer
-    gen_answer >> response
+    gen_answer >> validator
     
     # Global Search Intersection
     # If unstructured fails or finds nothing, or as supplement
     gen_answer >> Edge(label="Fallback/Supplement") >> extract_kw
     extract_kw >> global_search >> db
-    global_search >> response
+    global_search >> validator
     
     # Describe
     llm_router >> Edge(label="Describe") >> get_summary
     get_summary >> fetch_meta >> db
-    fetch_meta >> response
+    fetch_meta >> response # Summary is simple, maybe skip validator or add it? Let's skip for simplicity
     
+    # Final Response
+    validator >> response
     response >> user
 
 
