@@ -1,5 +1,6 @@
 import os
 import pandas as pd
+import numpy as np
 import pypdf
 import docx
 import logging
@@ -7,6 +8,19 @@ import logging
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def split_text_with_overlap(text, chunk_size=1000, overlap=200):
+    """Splits text into chunks with overlap."""
+    if not text:
+        return []
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = start + chunk_size
+        chunks.append(text[start:end])
+        start += (chunk_size - overlap)
+    return chunks
 
 def process_file(file_path, file_type):
     """
@@ -35,11 +49,11 @@ def process_file(file_path, file_type):
 def process_csv(file_path):
     df = pd.read_csv(file_path)
     # Convert to list of dicts, handling NaNs
-    return df.where(pd.notnull(df), None).to_dict(orient='records')
+    return df.replace({np.nan: None}).to_dict(orient='records')
 
 def process_excel(file_path):
     df = pd.read_excel(file_path)
-    return df.where(pd.notnull(df), None).to_dict(orient='records')
+    return df.replace({np.nan: None}).to_dict(orient='records')
 
 def process_pdf(file_path):
     text_chunks = []
@@ -55,34 +69,17 @@ def process_pdf(file_path):
 
 def process_docx(file_path):
     doc = docx.Document(file_path)
-    text_chunks = []
-    current_chunk = []
-    # Group paragraphs into chunks (e.g., ~1000 chars)
-    chunk_size = 1000
-    current_length = 0
-    
+    full_text = []
     for para in doc.paragraphs:
-        text = para.text
-        if not text.strip():
-            continue
-        
-        current_chunk.append(text)
-        current_length += len(text)
-        
-        if current_length >= chunk_size:
-            text_chunks.append("\n".join(current_chunk))
-            current_chunk = []
-            current_length = 0
-            
-    if current_chunk:
-        text_chunks.append("\n".join(current_chunk))
-        
-    return text_chunks
+        if para.text.strip():
+            full_text.append(para.text)
+    
+    # Join with newlines to preserve paragraph structure
+    text = "\n".join(full_text)
+    return split_text_with_overlap(text)
 
 def process_txt(file_path):
     with open(file_path, 'r', encoding='utf-8') as f:
         text = f.read()
     
-    # Simple chunking
-    chunk_size = 1000
-    return [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
+    return split_text_with_overlap(text)

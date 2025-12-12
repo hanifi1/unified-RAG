@@ -63,6 +63,28 @@ def save_file_metadata(filename, file_type, user_id):
     finally:
         conn.close()
 
+def check_file_exists(filename, user_id):
+    """
+    Checks if a file with the given filename and user_id already exists.
+    Returns: (exists: bool, file_id: int or None)
+    """
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id FROM file_metadata WHERE filename = %s AND user_id = %s",
+            (filename, user_id)
+        )
+        result = cur.fetchone()
+        if result:
+            return True, result[0]
+        return False, None
+    except Exception as e:
+        logger.error(f"Error checking file existence: {e}")
+        return False, None
+    finally:
+        conn.close()
+
 def get_all_files(user_id=None):
     """Retrieves all uploaded files, optionally filtered by user_id."""
     conn = get_db_connection()
@@ -179,7 +201,7 @@ def save_document_embeddings(file_id, chunks, embeddings):
     finally:
         conn.close()
 
-def search_vectors(query_embedding, limit=5):
+def search_vectors(query_embedding, limit=10):
     """Searches for similar documents using vector similarity."""
     conn = get_db_connection()
     try:
@@ -191,7 +213,7 @@ def search_vectors(query_embedding, limit=5):
         # pgvector expects the embedding to be properly registered
         cur.execute(
             """
-            SELECT content_chunk, 1 - (embedding <=> %s::vector) AS similarity
+            SELECT content_chunk, 1 - (embedding <=> %s::vector) AS similarity, file_id
             FROM document_embeddings
             ORDER BY embedding <=> %s::vector
             LIMIT %s;

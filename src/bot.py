@@ -2,13 +2,13 @@ import os
 import logging
 import asyncio
 from dotenv import load_dotenv
-from telegram import Update
-from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters
+from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
+from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters, CallbackQueryHandler
 
 # Load environment variables from .env file
 load_dotenv()
 
-from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection, get_all_files, delete_file, save_file_schema
+from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection, get_all_files, delete_file, save_file_schema, check_file_exists
 from processor import process_file
 from rag import generate_embedding, handle_unstructured_query, handle_structured_query, route_query, get_file_summary
 
@@ -54,6 +54,15 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Determine file type
         ext = file_name.split('.')[-1].lower()
         
+        # Check if file already exists
+        exists, existing_id = check_file_exists(file_name, update.effective_user.id)
+        if exists:
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text=f"⚠️ File '{file_name}' already exists (File ID: {existing_id}). Skipping upload."
+            )
+            return
+
         # Save metadata
         db_file_id = save_file_metadata(file_name, ext, update.effective_user.id)
         
@@ -168,6 +177,10 @@ async def delete_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_id = update.effective_user.id
         
         success, message = delete_file(file_id, user_id)
+        
+        if success:
+            clean_memory(user_id, file_id)
+            
         await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
         
     except ValueError:
@@ -180,67 +193,173 @@ async def delete_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # Format: {user_id: [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
 user_memory = {}
 
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.message.text:
+def clean_memory(user_id, deleted_file_id):
+    """
+    Removes conversation history entries related to a deleted file.
+    Removes the bot response containing the source ID, and the preceding user message.
+    """
+    if user_id not in user_memory:
         return
 
-    user_query = update.message.text
-    user_id = update.effective_user.id
+    history = user_memory[user_id]
+    new_history = []
+    i = 0
+    while i < len(history):
+        msg = history[i]
+        
+        # Check if it's a bot message with the deleted source
+        if msg.get("role") == "assistant" and "sources" in msg and deleted_file_id in msg["sources"]:
+            # Found a message to delete. 
+            # Also try to remove the preceding user message if it exists and hasn't been added yet
+            if new_history and new_history[-1].get("role") == "user":
+                new_history.pop()
+            
+            # Skip this bot message
+            i += 1
+            logger.info(f"Removed memory entry for deleted file {deleted_file_id}")
+            continue
+            
+        new_history.append(msg)
+        i += 1
     
-    # Initialize memory for new users
-    if user_id not in user_memory:
-        user_memory[user_id] = []
-    
-    # Check for natural language delete requests
-    lower_query = user_query.lower()
-    if "delete" in lower_query or "remove" in lower_query:
-        # Extraction logic: look for "file", "document", "doc", "id" followed by a number
-        import re
-        # Matches: "delete file 1", "delete id 1", "remove doc 1", "delete 1", "delete document id 1"
-        match = re.search(r'(?:delete|remove)\s+(?:(?:file|document|doc|id|number|no\.?|#)\s*)*(\d+)', lower_query)
-        if match:
-            file_id = int(match.group(1))
-            success, message = delete_file(file_id, user_id)
-            await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
+    user_memory[user_id] = new_history
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        logger.info(f"Received message: {update.message.text} from {update.effective_user.id}")
+        if not update.message or not update.message.text:
             return
 
-    # Check if user is asking about documents
-    if any(keyword in lower_query for keyword in ["what documents", "what files", "list documents", "list files", "show documents", "show files"]):
-        await list_files_command(update, context)
-        return
-    
-    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-    
-    # Add user message to memory
-    user_memory[user_id].append({"role": "user", "content": user_query})
-    # Keep only last 10 messages to avoid context limit issues
-    if len(user_memory[user_id]) > 10:
-        user_memory[user_id] = user_memory[user_id][-10:]
-    
-    # Use intelligent routing
-    file_id, query_type, intent = route_query(user_query, user_id)
-    
-    if intent == 'describe' and file_id:
-        logger.info(f"Routing to summary handler for file {file_id}")
-        response = get_file_summary(file_id)
-    elif file_id and query_type == 'structured':
-        logger.info(f"Routing to structured handler for file {file_id}")
-        # Pass history to structured handler
-        response = handle_structured_query(user_query, file_id, history=user_memory[user_id][:-1])
-    else:
-        # Default to unstructured RAG (vector search)
-        logger.info("Routing to unstructured handler")
-        # Pass history to unstructured handler
-        response = handle_unstructured_query(user_query, history=user_memory[user_id][:-1])
-    
-    # Add bot response to memory
-    user_memory[user_id].append({"role": "assistant", "content": response})
-    
-    try:
-        await context.bot.send_message(chat_id=update.effective_chat.id, text=response, parse_mode="Markdown")
+        user_query = update.message.text
+        user_id = update.effective_user.id
+        
+        # Initialize memory for new users
+        if user_id not in user_memory:
+            user_memory[user_id] = []
+        
+        # Check for natural language delete requests
+        lower_query = user_query.lower()
+        if "delete" in lower_query or "remove" in lower_query:
+            # Extraction logic: look for "file", "document", "doc", "id" followed by a number
+            import re
+            # Matches: "delete file 1", "delete id 1", "remove doc 1", "delete 1", "delete document id 1"
+            match = re.search(r'(?:delete|remove)\s+(?:(?:file|document|doc|id|number|no\.?|#)\s*)*(\d+)', lower_query)
+            if match:
+                file_id = int(match.group(1))
+                file_id = int(match.group(1))
+                success, message = delete_file(file_id, user_id)
+                
+                if success:
+                    clean_memory(user_id, file_id)
+                    
+                await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
+                return
+
+        # Check if user is asking about documents
+        if any(keyword in lower_query for keyword in ["what documents", "what files", "list documents", "list files", "show documents", "show files"]):
+            await list_files_command(update, context)
+            return
+        
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        
+        # Add user message to memory
+        user_memory[user_id].append({"role": "user", "content": user_query})
+        # Keep only last 10 messages to avoid context limit issues
+        if len(user_memory[user_id]) > 10:
+            user_memory[user_id] = user_memory[user_id][-10:]
+        
+        # Use intelligent routing
+        logger.info("Routing query...")
+        file_id, query_type, intent = route_query(user_query, user_id, history=user_memory[user_id])
+        logger.info(f"Routed to: File={file_id}, Type={query_type}, Intent={intent}")
+        
+        response = ""
+        source_ids = []
+        reply_markup = None
+        
+        if intent == 'describe' and file_id:
+            logger.info(f"Routing to summary handler for file {file_id}")
+            response, source_ids = get_file_summary(file_id)
+        elif file_id and query_type == 'structured':
+            # Handle structured query (SQL)
+            logger.info(f"Routing to structured handler for file {file_id}")
+            # Import newly refactored function
+            from rag import handle_structured_query
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            
+            # Unpack new return values
+            rag_response, rag_sources, sql_query, truncated = handle_structured_query(user_query, file_id, history=user_memory[user_id][:-1])
+            
+            response = rag_response
+            source_ids = rag_sources
+            
+            # Show "Download CSV" button if truncated
+            if truncated and sql_query:
+                # Store SQL for retrieval in callback
+                context.user_data['last_sql_query'] = sql_query
+                keyboard = [
+                    [InlineKeyboardButton("Download Full CSV", callback_data='download_csv')]
+                ]
+                reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            # Send message immediately for structured queries to include the button
+            try:
+                await update.message.reply_text(response, parse_mode="Markdown", reply_markup=reply_markup)
+            except Exception as e:
+                logger.error(f"Error sending message with Markdown for structured query: {e}. Falling back to plain text.")
+                await update.message.reply_text(response, reply_markup=reply_markup)
+                
+        else:
+            # Default to unstructured RAG (vector search)
+            logger.info("Routing to unstructured handler")
+            
+            # 1. Run standard RAG
+            rag_response, rag_sources = handle_unstructured_query(user_query, history=user_memory[user_id][:-1])
+            
+            # 2. Run Global Search on Structured Data
+            # We only do this if it's not a clear "direct answer" from RAG or if we want to be thorough
+            # The user asked for "searching tools in unstructured data... for structure data maybe use..."
+            # So we should combine them.
+            from rag import search_structured_files
+            struct_matches = search_structured_files(user_query, user_id)
+            
+            response = rag_response
+            source_ids = rag_sources
+            
+            if struct_matches:
+                match_text = "\n\nI also found relevant information in these structured files:\n"
+                for mid, mname in struct_matches:
+                    match_text += f"- *{mname}* (ID: {mid})\n"
+                    source_ids.append(mid)
+                
+                # Avoid duplicating logic if RAG said "I don't know"
+                if "couldn't find" in response or "don't know" in response:
+                    response = "I couldn't find a direct answer in the text documents, but I found potential matches in these files:" + match_text.replace("I also found...", "")
+                    response += "\nYou can query them directly using `/sql <id> <question>` or ask me specific questions about them."
+                else:
+                    response += match_text
+                    
+            # Deduplicate source_ids
+            source_ids = list(set(source_ids))
+        
+        # Add bot response to memory with sources
+        # Only add if response was not sent immediately (i.e., not a structured query with button)
+        if not (file_id and query_type == 'structured'):
+            user_memory[user_id].append({"role": "assistant", "content": response, "sources": source_ids})
+            
+            try:
+                await context.bot.send_message(chat_id=update.effective_chat.id, text=response, parse_mode="Markdown")
+            except Exception as e:
+                logger.error(f"Error sending message with Markdown: {e}. Falling back to plain text.")
+                await context.bot.send_message(chat_id=update.effective_chat.id, text=response)
+
     except Exception as e:
-        logger.error(f"Error sending message with Markdown: {e}. Falling back to plain text.")
-        await context.bot.send_message(chat_id=update.effective_chat.id, text=response)
+        logger.error(f"Critical error in handle_message: {e}", exc_info=True)
+        print(f"CRITICAL ERROR: {e}") # Force print to console
+        try:
+            await context.bot.send_message(chat_id=update.effective_chat.id, text=f"An internal error occurred: {str(e)}")
+        except:
+            pass
 
 async def sql_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
@@ -253,7 +372,8 @@ async def sql_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = " ".join(args[1:])
         
         await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-        response = handle_structured_query(query, file_id)
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        response, source_ids = handle_structured_query(query, file_id)
         
         await context.bot.send_message(chat_id=update.effective_chat.id, text=response)
     except ValueError:
@@ -261,6 +381,36 @@ async def sql_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         logger.error(f"Error in sql_command: {e}")
         await context.bot.send_message(chat_id=update.effective_chat.id, text=f"Error: {e}")
+
+async def button_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Parses the CallbackQuery and handles button clicks."""
+    query = update.callback_query
+    await query.answer() # Acknowledge
+    
+    if query.data == 'download_csv':
+        sql_query = context.user_data.get('last_sql_query')
+        if not sql_query:
+            await query.edit_message_text(text="Sorry, the data for this query is no longer available.")
+            return
+
+        await query.message.reply_text("Generating CSV... please wait.")
+        
+        try:
+            from rag import execute_sql_to_csv
+            csv_data = execute_sql_to_csv(sql_query)
+            
+            if csv_data:
+                await context.bot.send_document(
+                    chat_id=query.message.chat_id,
+                    document=csv_data,
+                    filename="results.csv",
+                    caption="Here is the full result set."
+                )
+            else:
+                await query.message.reply_text("Failed to generate CSV (no data returned).")
+        except Exception as e:
+            logger.error(f"Error sending CSV: {e}")
+            await query.message.reply_text("An error occurred while generating the file.")
 
 if __name__ == '__main__':
     # Initialize DB
@@ -278,16 +428,15 @@ if __name__ == '__main__':
     list_handler = CommandHandler('list', list_files_command)
     delete_handler = CommandHandler('delete', delete_command)
     sql_handler = CommandHandler('sql', sql_command)
-    doc_handler = MessageHandler(filters.Document.ALL, handle_document)
-    msg_handler = MessageHandler(filters.TEXT & (~filters.COMMAND), handle_message)
+    application.add_handler(MessageHandler(filters.Document.ALL, handle_document))
+    application.add_handler(CallbackQueryHandler(button_click))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     
     application.add_handler(start_handler)
     application.add_handler(help_handler)
     application.add_handler(list_handler)
     application.add_handler(delete_handler)
     application.add_handler(sql_handler)
-    application.add_handler(doc_handler)
-    application.add_handler(msg_handler)
     
     logger.info("Bot is running...")
     application.run_polling()
