@@ -8,7 +8,7 @@ from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, Messa
 # Load environment variables from .env file
 load_dotenv()
 
-from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection, get_all_files, delete_file, save_file_schema, check_file_exists
+from db import init_db, save_file_metadata, save_structured_data, save_document_embeddings, get_db_connection, get_all_files, delete_file, save_file_schema, check_file_exists, log_interaction
 from processor import process_file
 from rag import generate_embedding, handle_unstructured_query, handle_structured_query, route_query, get_file_summary, validate_and_enrich
 
@@ -42,6 +42,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     file_id = document.file_id
     file_name = document.file_name
     
+    file_size = document.file_size
+
     # Download file
     new_file = await context.bot.get_file(file_id)
     file_path = f"downloads/{file_name}"
@@ -55,16 +57,31 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ext = file_name.split('.')[-1].lower()
         
         # Check if file already exists
-        exists, existing_id = check_file_exists(file_name, update.effective_user.id)
+        exists, existing_id, existing_size = check_file_exists(file_name, update.effective_user.id)
         if exists:
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                text=f"⚠️ File '{file_name}' already exists (File ID: {existing_id}). Skipping upload."
-            )
-            return
+            # Check if size matches (approximate check, or strict)
+            if existing_size != file_size:
+                # Different size -> Update
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text=f"🔄 File '{file_name}' exists but size has changed. Updating..."
+                )
+                success, msg = delete_file(existing_id, update.effective_user.id)
+                if success:
+                    clean_memory(update.effective_user.id, existing_id)
+                else:
+                    await context.bot.send_message(chat_id=update.effective_chat.id, text=f"Error removing old version: {msg}")
+                    return
+            else:
+                # Same size -> Skip
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text=f"⚠️ File '{file_name}' already exists (File ID: {existing_id}). Skipping upload."
+                )
+                return
 
         # Save metadata
-        db_file_id = save_file_metadata(file_name, ext, update.effective_user.id)
+        db_file_id = save_file_metadata(file_name, ext, update.effective_user.id, file_size)
         
         # Process file
         processed_data = process_file(file_path, ext)
@@ -120,8 +137,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def list_files_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Lists all uploaded documents."""
     try:
-        user_id = update.effective_user.id
-        files = get_all_files(user_id)
+        # Retrieve ALL files (pass None as user_id)
+        files = get_all_files(None)
         
         if not files:
             await context.bot.send_message(
@@ -131,32 +148,49 @@ async def list_files_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
         
         import html
-        # Format the file list
-        message = "📚 <b>Your Uploaded Documents:</b>\n\n"
-        for file_id, filename, file_type, uploaded_at in files:
-            # Format timestamp
-            timestamp = uploaded_at.strftime("%Y-%m-%d %H:%M")
-            # Escape HTML special characters
-            safe_filename = html.escape(filename)
-            message += f"🔹 <b>ID {file_id}</b>: {safe_filename}\n"
-            message += f"   Type: {file_type.upper()} | Uploaded: {timestamp}\n\n"
         
-        message += "\n💡 <i>Tip: Ask me questions about these documents!</i>"
+        # Send header
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text="📚 <b>Your Uploaded Documents:</b>",
+            parse_mode="HTML"
+        )
         
-        try:
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                text=message,
-                parse_mode="HTML"
-            )
-        except Exception as e:
-            logger.error(f"HTML parsing failed, falling back to plain text: {e}")
-            # Fallback to plain text
-            plain_message = message.replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", "")
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                text=plain_message
-            )
+        # Chunk files to avoid message length limits
+        chunk_size = 5
+        for i in range(0, len(files), chunk_size):
+            chunk = files[i:i + chunk_size]
+            message = ""
+            for file_id, filename, file_type, uploaded_at in chunk:
+                # Format timestamp
+                timestamp = uploaded_at.strftime("%Y-%m-%d %H:%M")
+                # Escape HTML special characters
+                safe_filename = html.escape(filename)
+                message += f"🔹 <b>ID {file_id}</b>: {safe_filename}\n"
+                message += f"   Type: {file_type.upper()} | Uploaded: {timestamp}\n\n"
+            
+            try:
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text=message,
+                    parse_mode="HTML"
+                )
+            except Exception as e:
+                logger.error(f"HTML parsing failed, falling back to plain text: {e}")
+                plain_message = message.replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", "")
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text=plain_message
+                )
+            
+            # Small delay to avoid hitting rate limits
+            await asyncio.sleep(0.3)
+        
+        await context.bot.send_message(
+            chat_id=update.effective_chat.id,
+            text="💡 <i>Tip: Ask me questions about these documents!</i>",
+            parse_mode="HTML"
+        )
             
     except Exception as e:
         logger.error(f"Error in list_files_command: {e}")
@@ -180,6 +214,9 @@ async def delete_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         if success:
             clean_memory(user_id, file_id)
+            log_interaction(user_id, f"/delete {file_id}", message, source_ids=[file_id], query_type='delete')
+        else:
+            log_interaction(user_id, f"/delete {file_id}", message, query_type='delete_empty')
             
         await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
         
@@ -251,12 +288,23 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 
                 if success:
                     clean_memory(user_id, file_id)
+                    log_interaction(user_id, user_query, message, source_ids=[file_id], query_type='delete')
+                else:
+                    log_interaction(user_id, user_query, message, query_type='delete_empty')
                     
                 await context.bot.send_message(chat_id=update.effective_chat.id, text=message)
                 return
 
+        # Check for greetings
+        if lower_query.strip() in ["hello", "hi", "hey", "start"]:
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text="Hello! I am your RAG Agent. You can ask me questions about your uploaded documents or use /list to see what's available."
+            )
+            return
+
         # Check if user is asking about documents
-        if any(keyword in lower_query for keyword in ["what documents", "what files", "list documents", "list files", "show documents", "show files"]):
+        if any(keyword in lower_query for keyword in ["what document", "what file", "list document", "list file", "show document", "show file"]):
             await list_files_command(update, context)
             return
         
@@ -309,9 +357,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # Send message immediately for structured queries to include the button
             try:
                 await update.message.reply_text(response, parse_mode="Markdown", reply_markup=reply_markup)
+                log_interaction(user_id, user_query, response, source_ids=source_ids, query_type='structured')
             except Exception as e:
                 logger.error(f"Error sending message with Markdown for structured query: {e}. Falling back to plain text.")
                 await update.message.reply_text(response, reply_markup=reply_markup)
+                log_interaction(user_id, user_query, response, source_ids=source_ids, query_type='structured')
                 
         else:
             # Default to unstructured RAG (vector search)
@@ -348,7 +398,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         # Add bot response to memory with sources
         # Only add if response was not sent immediately (i.e., not a structured query with button)
-        if not (file_id and query_type == 'structured'):
+        if not (file_id and query_type == 'structured') and intent != 'describe':
             
             # Validate and Enrich (Unstructured/Standard)
             logger.info("Validating unstructured response...")
@@ -358,9 +408,17 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             
             try:
                 await context.bot.send_message(chat_id=update.effective_chat.id, text=response, parse_mode="Markdown")
+                log_interaction(user_id, user_query, response, source_ids=source_ids, query_type='unstructured')
             except Exception as e:
                 logger.error(f"Error sending message with Markdown: {e}. Falling back to plain text.")
                 await context.bot.send_message(chat_id=update.effective_chat.id, text=response)
+                log_interaction(user_id, user_query, response, source_ids=source_ids, query_type='unstructured')
+        
+        elif intent == 'describe':
+             # Send summary directly without validation (it comes from DB metadata)
+             user_memory[user_id].append({"role": "assistant", "content": response, "sources": source_ids})
+             await context.bot.send_message(chat_id=update.effective_chat.id, text=response, parse_mode="Markdown")
+             log_interaction(user_id, user_query, response, source_ids=source_ids, query_type='describe')
 
     except Exception as e:
         logger.error(f"Critical error in handle_message: {e}", exc_info=True)

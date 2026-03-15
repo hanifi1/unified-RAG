@@ -31,6 +31,13 @@ def init_db():
         with open("schema.sql", "r") as f:
             schema_sql = f.read()
         cur.execute(schema_sql)
+        
+        # database migration: ensure file_size column exists
+        cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name='file_metadata' AND column_name='file_size'")
+        if not cur.fetchone():
+            logger.info("Migrating database: Adding file_size column to file_metadata")
+            cur.execute("ALTER TABLE file_metadata ADD COLUMN file_size BIGINT")
+
         conn.commit()
         logger.info("Database initialized successfully.")
     except Exception as e:
@@ -40,18 +47,18 @@ def init_db():
     finally:
         conn.close()
 
-def save_file_metadata(filename, file_type, user_id):
+def save_file_metadata(filename, file_type, user_id, file_size=None):
     """Saves file metadata and returns the file_id."""
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         cur.execute(
             """
-            INSERT INTO file_metadata (filename, file_type, user_id)
-            VALUES (%s, %s, %s)
+            INSERT INTO file_metadata (filename, file_type, user_id, file_size)
+            VALUES (%s, %s, %s, %s)
             RETURNING id;
             """,
-            (filename, file_type, user_id)
+            (filename, file_type, user_id, file_size)
         )
         file_id = cur.fetchone()[0]
         conn.commit()
@@ -66,22 +73,22 @@ def save_file_metadata(filename, file_type, user_id):
 def check_file_exists(filename, user_id):
     """
     Checks if a file with the given filename and user_id already exists.
-    Returns: (exists: bool, file_id: int or None)
+    Returns: (exists: bool, file_id: int or None, file_size: int or None)
     """
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         cur.execute(
-            "SELECT id FROM file_metadata WHERE filename = %s AND user_id = %s",
+            "SELECT id, file_size FROM file_metadata WHERE filename = %s AND user_id = %s",
             (filename, user_id)
         )
         result = cur.fetchone()
         if result:
-            return True, result[0]
-        return False, None
+            return True, result[0], result[1]
+        return False, None, None
     except Exception as e:
         logger.error(f"Error checking file existence: {e}")
-        return False, None
+        return False, None, None
     finally:
         conn.close()
 
@@ -276,5 +283,26 @@ def get_file_schema(file_id):
     except Exception as e:
         logger.error(f"Error retrieving file schema: {e}")
         return []
+    finally:
+        conn.close()
+def log_interaction(user_id, user_query, bot_response, source_ids=None, query_type=None):
+    """Logs a user interaction and bot response."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        # Convert list of source IDs to a comma-separated string if provided
+        sources_str = ",".join(map(str, source_ids)) if source_ids else None
+        
+        cur.execute(
+            """
+            INSERT INTO conversation_logs (user_id, user_query, bot_response, source_ids, query_type)
+            VALUES (%s, %s, %s, %s, %s);
+            """,
+            (user_id, user_query, bot_response, sources_str, query_type)
+        )
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error logging interaction: {e}")
     finally:
         conn.close()

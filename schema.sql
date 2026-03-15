@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS file_metadata (
     file_type TEXT NOT NULL,
     upload_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     user_id BIGINT,
-    processed BOOLEAN DEFAULT FALSE
+    processed BOOLEAN DEFAULT FALSE,
+    file_size BIGINT
 );
 
 -- Table 2: Structured Data Records
@@ -41,6 +42,19 @@ CREATE TABLE IF NOT EXISTS file_schemas (
     data_type TEXT
 );
 
+-- Table 5: Conversation Logs
+-- Stores user questions and bot responses for analysis (Internal only)
+CREATE TABLE IF NOT EXISTS conversation_logs (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT,
+    user_query TEXT,
+    bot_response TEXT,
+    source_ids TEXT, -- Comma-separated list of file IDs
+    query_type TEXT, -- e.g. 'structured', 'unstructured', 'delete'
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Indexes for structured data performance
 CREATE INDEX IF NOT EXISTS idx_structured_file_id ON structured_records(file_id);
 CREATE INDEX IF NOT EXISTS idx_structured_data_gin ON structured_records USING GIN (data);
+CREATE INDEX IF NOT EXISTS idx_logs_user_id ON conversation_logs(user_id);
