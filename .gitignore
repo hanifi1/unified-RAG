@@ -1,2 +1,21 @@
+# Environment variables
 .env
-.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv
+venv/
+ENV/
+env/
+
+# IDEs
+.vscode/
+.idea/
+.DS_Store
+
+# Data
+*.log
+data/
+downloads/
