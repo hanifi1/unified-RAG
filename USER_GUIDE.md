@@ -60,3 +60,5 @@ Ask the bot to describe a file to get a quick overview and data preview.
 ## 🔒 Privacy & Availability
 - **Publicly Available**: As a Telegram bot, anyone can find and message it at `@Mattgpt_ai_bot`.
 - **User Separation**: The bot stores data associated with your unique Telegram ID. While you can see a list of files in the system, the RAG and SQL kernels prioritize the context of your specific uploads.
+
+*END*
