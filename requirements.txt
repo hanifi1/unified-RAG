@@ -1,0 +1,12 @@
+python-telegram-bot
+openai
+psycopg2-binary
+pgvector
+pandas
+openpyxl
+pypdf
+python-docx
+python-dotenv
+requests
+pillow
+graphviz
