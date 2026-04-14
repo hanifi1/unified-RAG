@@ -8,6 +8,7 @@ This project implements an AI agent that can ingest various file types (PDF, DOC
 - **RAG (Retrieval-Augmented Generation)**: Uses OpenAI embeddings and GPT-4 to answer questions about unstructured documents.
 - **Structured Data Querying**: Converts natural language questions into SQL queries for CSV/Excel files.
 - **Telegram Bot**: User-friendly interface for uploading files and chatting.
+- **Web Interface**: Modern, responsive web dashboard for file management and real-time chat.
 
 ## Prerequisites
 
@@ -39,24 +40,25 @@ This project implements an AI agent that can ingest various file types (PDF, DOC
     Ensure PostgreSQL is running and the credentials in `.env` are correct.
     The bot will automatically initialize the schema on first run.
 
-## Running the Bot
+## Running the Web Interface
 
-Make sure your `.env` file is configured with all required credentials, then run:
+The project now includes a modern web interface. To run it:
 
-```bash
-# Load environment variables and run the bot
-python src/bot.py
-```
+1.  **Install web dependencies**:
+    ```bash
+    pip install fastapi uvicorn python-multipart
+    ```
 
-**Note**: The bot automatically loads environment variables from `.env` if you have `python-dotenv` installed. If not, install it:
-```bash
-pip install python-dotenv
-```
+2.  **Start the Web Server**:
+    ```bash
+    export PYTHONPATH=$PYTHONPATH:$(pwd)/src
+    uvicorn main:app --app-dir src --host 0.0.0.0 --port 8000
+    ```
 
-Or manually export the variables before running:
-```bash
-export $(cat .env | xargs) && python src/bot.py
-```
+3.  **Access the UI**:
+    Open your browser and navigate to `http://localhost:8000/static/index.html`.
+
+## Running the Telegram Bot
 
 ## Usage
 
