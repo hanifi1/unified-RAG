@@ -1,31 +1,28 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const chatMessages = document.getElementById('chat-messages');
+    const chatContainer = document.getElementById('chat-container');
     const userInput = document.getElementById('user-input');
     const sendBtn = document.getElementById('send-btn');
-    const fileUpload = document.getElementById('file-upload');
+    const fileInput = document.getElementById('file-input');
+    const uploadBtn = document.getElementById('upload-btn');
     const fileList = document.getElementById('file-list');
     const clearChatBtn = document.getElementById('clear-chat');
-    const notifications = document.getElementById('notifications');
-
-    let isProcessing = false;
-
-    // Auto-resize textarea
-    userInput.addEventListener('input', () => {
-        userInput.style.height = 'auto';
-        userInput.style.height = userInput.scrollHeight + 'px';
-        sendBtn.disabled = userInput.value.trim() === '' || isProcessing;
-    });
+    const notificationContainer = document.getElementById('notification-container');
 
     // Handle initial load
     loadFiles();
+    loadChatHistory();
+
+    // Auto-refresh file list every 10 seconds
+    setInterval(loadFiles, 10000);
 
     // Send Message
     async function sendMessage() {
         const text = userInput.value.trim();
-        if (!text || isProcessing) return;
+        if (!text) return;
 
         addMessage('user', text);
         userInput.value = '';
+        saveChatHistory();
         userInput.style.height = 'auto';
         sendBtn.disabled = true;
         setProcessing(true);
@@ -44,19 +41,26 @@ document.addEventListener('DOMContentLoaded', () => {
             
             if (response.ok) {
                 addMessage('assistant', data.response);
+                saveChatHistory();
+                // Refresh file list if a deletion occurred via chat
+                if (data.query_type === 'delete') {
+                    loadFiles();
+                }
             } else {
                 showNotification('Error: ' + data.detail, 'error');
                 addMessage('assistant', 'Sorry, I encountered an error processing your request.');
             }
         } catch (error) {
+            console.error('Chat error:', error);
             removeElement(typingId);
-            showNotification('Failed to connect to server', 'error');
-            addMessage('assistant', 'I cannot reach the server right now. Please check if the backend is running.');
+            addMessage('assistant', 'Network error. Please try again.');
         } finally {
+            sendBtn.disabled = false;
             setProcessing(false);
         }
     }
 
+    // Event Listeners
     sendBtn.addEventListener('click', sendMessage);
     userInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -65,156 +69,62 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // File Upload
-    fileUpload.addEventListener('change', async (e) => {
-        const files = e.target.files;
-        if (!files.length) return;
-
-        for (const file of files) {
-            showNotification(`Uploading ${file.name}...`, 'info');
-            
-            const formData = new FormData();
-            formData.append('file', file);
-            formData.append('user_id', 'web_user');
-
-            try {
-                const response = await fetch('/upload', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const data = await response.json();
-                if (response.ok) {
-                    showNotification(data.message, 'success');
-                    loadFiles();
-                } else {
-                    showNotification(data.detail || 'Upload failed', 'error');
-                }
-            } catch (error) {
-                showNotification(`Failed to upload ${file.name}`, 'error');
-            }
-        }
-        fileUpload.value = ''; // Reset input
+    // Auto-resize textarea
+    userInput.addEventListener('input', () => {
+        userInput.style.height = 'auto';
+        userInput.style.height = userInput.scrollHeight + 'px';
     });
 
-    // Load Files from API
-    async function loadFiles() {
-        try {
-            const response = await fetch('/files');
-            const files = await response.json();
-            
-            fileList.innerHTML = '';
-            
-            if (files.length === 0) {
-                fileList.innerHTML = '<li class="text-muted">No files uploaded.</li>';
-                return;
-            }
-
-            files.forEach(file => {
-                const li = document.createElement('li');
-                li.className = 'file-item';
-                
-                const icon = getFileIcon(file.type);
-                const date = new Date(file.uploaded_at).toLocaleDateString();
-                
-                li.innerHTML = `
-                    <div class="file-icon"><i class="fas ${icon}"></i></div>
-                    <div class="file-info">
-                        <div class="file-name" title="${file.filename}">${file.filename}</div>
-                        <div class="file-meta">ID: ${file.id} • ${file.type.toUpperCase()} • ${date}</div>
-                    </div>
-                    <button class="delete-file" data-id="${file.id}"><i class="fas fa-trash"></i></button>
-                `;
-                
-                li.querySelector('.delete-file').addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    deleteFile(file.id, file.filename);
-                });
-                
-                fileList.appendChild(li);
-            });
-        } catch (error) {
-            fileList.innerHTML = '<li class="text-muted">Failed to load files.</li>';
+    uploadBtn.addEventListener('click', () => fileInput.click());
+    
+    fileInput.addEventListener('change', async () => {
+        if (!fileInput.files.length) return;
+        
+        const files = Array.from(fileInput.files);
+        for (const file of files) {
+            await uploadFile(file);
         }
-    }
+        fileInput.value = '';
+    });
 
-    async function deleteFile(id, name) {
-        if (!confirm(`Are you sure you want to delete "${name}"?`)) return;
-
-        try {
-            const response = await fetch(`/files/${id}`, { method: 'DELETE' });
-            const data = await response.json();
-            
-            if (response.ok) {
-                showNotification(data.message, 'success');
-                loadFiles();
-            } else {
-                showNotification(data.detail || 'Delete failed', 'error');
-            }
-        } catch (error) {
-            showNotification('Failed to delete file', 'error');
+    clearChatBtn.addEventListener('click', () => {
+        if (confirm('Are you sure you want to clear the chat history?')) {
+            clearChat();
         }
-    }
+    });
 
-    // UI Helpers
+    // Helper Functions
     function addMessage(role, content) {
-        const div = document.createElement('div');
-        div.className = `message ${role}`;
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${role}`;
         
-        // Convert Markdown-style formatting to HTML
-        const htmlContent = formatMessage(content);
-        
-        div.innerHTML = `
-            <div class="message-content">
-                ${htmlContent}
-            </div>
-        `;
-        chatMessages.appendChild(div);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-        return div;
-    }
-
-    function formatMessage(text) {
-        if (!text) return '';
-        
-        // Basic Markdown-like formatting
-        let formatted = text
-            // Escape HTML
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            // Tables (very basic)
-            .replace(/\|(.+)\|/g, (match) => {
-                if (match.includes('---')) return '<hr>';
-                return match; // Keep as is for now, complex to render perfectly without a lib
-            })
-            // Code blocks
-            .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-            // Bold
+        // Simple Markdown-to-HTML conversion
+        const formattedContent = content
+            .replace(/\n\n/g, '<br><br>')
+            .replace(/\n/g, '<br>')
             .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
             .replace(/\*(.*?)\*/g, '<em>$1</em>')
-            // Newlines
-            .replace(/\n/g, '<br>');
-            
-        return formatted;
+            .replace(/`(.*?)`/g, '<code>$1</code>');
+
+        messageDiv.innerHTML = `<div class="bubble">${formattedContent}</div>`;
+        chatContainer.appendChild(messageDiv);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
     }
 
     function addTypingIndicator() {
         const id = 'typing-' + Date.now();
-        const div = document.createElement('div');
-        div.id = id;
-        div.className = 'message assistant';
-        div.innerHTML = `
-            <div class="message-content">
-                <div class="typing-indicator">
-                    <span class="typing-dot"></span>
-                    <span class="typing-dot"></span>
-                    <span class="typing-dot"></span>
+        const typingDiv = document.createElement('div');
+        typingDiv.className = 'message assistant typing';
+        typingDiv.id = id;
+        typingDiv.innerHTML = `
+            <div class="bubble">
+                <div class="typing-dots">
+                    <span></span><span></span><span></span>
                 </div>
             </div>
         `;
-        chatMessages.appendChild(div);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
+        chatContainer.appendChild(typingDiv);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
         return id;
     }
 
@@ -223,44 +133,128 @@ document.addEventListener('DOMContentLoaded', () => {
         if (el) el.remove();
     }
 
-    function setProcessing(bool) {
-        isProcessing = bool;
-        sendBtn.disabled = bool || userInput.value.trim() === '';
+    function setProcessing(isProcessing) {
+        if (isProcessing) {
+            uploadBtn.classList.add('processing');
+            uploadBtn.innerText = 'Processing...';
+        } else {
+            uploadBtn.classList.remove('processing');
+            uploadBtn.innerText = '+ Upload File';
+        }
     }
 
-    function showNotification(message, type = 'info') {
-        const div = document.createElement('div');
-        div.className = `notification ${type}`;
+    async function uploadFile(file) {
+        const formData = new FormData();
+        formData.append('file', file);
         
-        let icon = 'info-circle';
-        if (type === 'success') icon = 'check-circle';
-        if (type === 'error') icon = 'exclamation-circle';
-        
-        div.innerHTML = `
-            <i class="fas fa-${icon}"></i>
-            <span>${message}</span>
-        `;
-        
-        notifications.appendChild(div);
-        
-        setTimeout(() => {
-            div.style.animation = 'slideIn 0.3s ease reverse forwards';
-            setTimeout(() => div.remove(), 300);
-        }, 4000);
+        showNotification(`Uploading ${file.name}...`, 'info');
+        setProcessing(true);
+
+        try {
+            const response = await fetch('/upload', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+            
+            if (response.ok) {
+                showNotification(`Success: ${file.name} ready.`, 'success');
+                loadFiles();
+            } else {
+                showNotification(`Error: ${data.detail}`, 'error');
+            }
+        } catch (error) {
+            showNotification('Upload failed. Check connection.', 'error');
+        } finally {
+            setProcessing(false);
+        }
+    }
+
+    async function loadFiles() {
+        try {
+            const response = await fetch('/files');
+            const files = await response.json();
+            
+            fileList.innerHTML = '';
+            
+            if (files.length === 0) {
+                fileList.innerHTML = '<div class="no-files">No documents uploaded yet.</div>';
+                return;
+            }
+
+            files.forEach(file => {
+                const card = document.createElement('div');
+                card.className = 'file-card';
+                card.innerHTML = `
+                    <div class="file-icon">${getFileIcon(file.type)}</div>
+                    <div class="file-info">
+                        <div class="file-name">${file.filename}</div>
+                        <div class="file-meta">ID: ${file.id} • ${file.type.toUpperCase()} • ${new Date(file.uploaded_at).toLocaleDateString()}</div>
+                    </div>
+                `;
+                fileList.appendChild(card);
+            });
+        } catch (error) {
+            console.error('Failed to load files:', error);
+        }
     }
 
     function getFileIcon(type) {
-        const t = type.toLowerCase();
-        if (t === 'pdf') return 'fa-file-pdf';
-        if (['csv', 'xls', 'xlsx'].includes(t)) return 'fa-file-excel';
-        if (t === 'docx') return 'fa-file-word';
-        return 'fa-file-alt';
+        switch(type) {
+            case 'pdf': return '📄';
+            case 'docx': return '📝';
+            case 'csv':
+            case 'xls':
+            case 'xlsx': return '📊';
+            default: return '📁';
+        }
     }
 
-    clearChatBtn.addEventListener('click', () => {
-        if (confirm('Clear all messages?')) {
-            chatMessages.innerHTML = '';
-            addMessage('assistant', 'Chat cleared. How can I help you today?');
+    function showNotification(message, type = 'info') {
+        const id = 'notif-' + Date.now();
+        const notification = document.createElement('div');
+        notification.className = `notification ${type}`;
+        notification.id = id;
+        notification.innerText = message;
+        
+        notificationContainer.appendChild(notification);
+        
+        setTimeout(() => {
+            notification.classList.add('fade-out');
+            setTimeout(() => removeElement(id), 500);
+        }, 3000);
+    }
+
+    function saveChatHistory() {
+        const messages = [];
+        const bubbleElements = chatContainer.querySelectorAll('.message');
+        bubbleElements.forEach(el => {
+            if (el.classList.contains('typing')) return;
+            const role = el.classList.contains('user') ? 'user' : 'assistant';
+            const content = el.querySelector('.bubble').innerHTML;
+            messages.push({ role, content });
+        });
+        localStorage.setItem('chat_history', JSON.stringify(messages));
+    }
+
+    function loadChatHistory() {
+        const saved = localStorage.getItem('chat_history');
+        if (saved) {
+            const messages = JSON.parse(saved);
+            chatContainer.innerHTML = ''; // Clear initial message
+            messages.forEach(msg => {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = `message ${msg.role}`;
+                messageDiv.innerHTML = `<div class="bubble">${msg.content}</div>`;
+                chatContainer.appendChild(messageDiv);
+            });
+            chatContainer.scrollTop = chatContainer.scrollHeight;
         }
-    });
+    }
+
+    function clearChat() {
+        chatContainer.innerHTML = '';
+        addMessage('assistant', "Hello! I'm your RAG Agent. Upload documents on the left and ask me anything about them.");
+        localStorage.removeItem('chat_history');
+    }
 });

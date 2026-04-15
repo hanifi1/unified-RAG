@@ -1,4 +1,4 @@
-# Local RAG Agent with Telegram Interface
+# Local RAG Agent with Web Interface
 
 This project implements an AI agent that can ingest various file types (PDF, DOCX, TXT, CSV, Excel), store them in a PostgreSQL database (with `pgvector`), and allow users to query them via a Telegram bot.
 
@@ -7,7 +7,6 @@ This project implements an AI agent that can ingest various file types (PDF, DOC
 - **File Support**: PDF, DOCX, TXT, CSV, Excel.
 - **RAG (Retrieval-Augmented Generation)**: Uses OpenAI embeddings and GPT-4 to answer questions about unstructured documents.
 - **Structured Data Querying**: Converts natural language questions into SQL queries for CSV/Excel files.
-- **Telegram Bot**: User-friendly interface for uploading files and chatting.
 - **Web Interface**: Modern, responsive web dashboard for file management and real-time chat.
 
 ## Prerequisites
@@ -15,7 +14,7 @@ This project implements an AI agent that can ingest various file types (PDF, DOC
 - Python 3.10+
 - PostgreSQL with `pgvector` extension enabled.
 - OpenAI API Key.
-- Telegram Bot Token.
+- OpenAI API Key.
 
 ## Setup
 
@@ -52,17 +51,14 @@ The project now includes a modern web interface. To run it:
 2.  **Start the Web Server**:
     ```bash
     export PYTHONPATH=$PYTHONPATH:$(pwd)/src
-    uvicorn main:app --app-dir src --host 0.0.0.0 --port 8000
+    uvicorn main:app --app-dir src --host 0.0.0.0 --port 8002
     ```
 
 3.  **Access the UI**:
-    Open your browser and navigate to `http://localhost:8000/static/index.html`.
-
-## Running the Telegram Bot
+    Open your browser and navigate to `http://100.113.175.98:8002/static/index.html` (if accessing remotely via Tailscale) or `http://localhost:8002/static/index.html` (if local).
 
 ## Usage
 
-1.  Start the bot with `/start`.
+1.  Open the Web UI.
 2.  Upload a file.
-3.  For documents (PDF, DOCX, TXT), just ask questions.
-4.  For structured files (CSV, Excel), use `/sql <file_id> <question>` to query specific data.
+3.  Ask questions directly in the chat interface.

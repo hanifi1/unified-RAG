@@ -84,13 +84,11 @@ async def upload_file(background_tasks: BackgroundTasks, file: UploadFile = File
     # For web_user, we use a numeric ID in the DB, let's map "web_user" to 1
     db_user_id = 1 
     
-    exists, existing_id, existing_size = check_file_exists(file_name, db_user_id)
+    # Global check (None) to handle replacements across all users
+    exists, existing_id, _ = check_file_exists(file_name, None)
     if exists:
-        if existing_size != file_size:
-            delete_file(existing_id, db_user_id)
-        else:
-            os.remove(file_path)
-            return {"message": f"File '{file_name}' already exists. Skipping upload.", "file_id": existing_id}
+        logger.info(f"Replacing existing file {file_name} (ID: {existing_id})")
+        delete_file(existing_id, None)
 
     # Save metadata
     db_file_id = save_file_metadata(file_name, ext, db_user_id, file_size)
@@ -162,6 +160,24 @@ async def chat(request: ChatRequest):
     if len(user_memory[user_id]) > 10:
         user_memory[user_id] = user_memory[user_id][-10:]
     
+    # NEW: Handle natural language delete requests
+    lower_query = user_query.lower()
+    if any(k in lower_query for k in ["delete", "remove"]):
+        import re
+        # Find all numbers in the query
+        ids = [int(n) for n in re.findall(r'\d+', lower_query)]
+        if ids:
+            results = []
+            for fid in ids:
+                # Use None for global admin deletion from the web
+                success, msg = delete_file(fid, None)
+                results.append(f"ID {fid}: {msg}")
+            
+            response_text = "🗑️ **Deletion Results:**\n" + "\n".join(results)
+            # Log the deletion
+            log_interaction(db_user_id, user_query, response_text, source_ids=ids, query_type='delete')
+            return ChatResponse(response=response_text, sources=ids, query_type='delete')
+
     try:
         file_id, query_type, intent = route_query(user_query, db_user_id, history=user_memory[user_id])
         
@@ -178,7 +194,7 @@ async def chat(request: ChatRequest):
             source_ids = rag_sources
         else:
             rag_response, rag_sources = handle_unstructured_query(user_query, history=user_memory[user_id][:-1])
-            struct_matches = search_structured_files(user_query, db_user_id)
+            struct_matches = search_structured_files(user_query, None)
             
             response_text = rag_response
             source_ids = rag_sources

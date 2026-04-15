@@ -78,10 +78,16 @@ def check_file_exists(filename, user_id):
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute(
-            "SELECT id, file_size FROM file_metadata WHERE filename = %s AND user_id = %s",
-            (filename, user_id)
-        )
+        if user_id is not None:
+            cur.execute(
+                "SELECT id, file_size FROM file_metadata WHERE filename = %s AND user_id = %s",
+                (filename, user_id)
+            )
+        else:
+            cur.execute(
+                "SELECT id, file_size FROM file_metadata WHERE filename = %s",
+                (filename,)
+            )
         result = cur.fetchone()
         if result:
             return True, result[0], result[1]
@@ -129,10 +135,16 @@ def delete_file(file_id, user_id):
     try:
         cur = conn.cursor()
         # Check if file exists and belongs to user
-        cur.execute(
-            "SELECT filename FROM file_metadata WHERE id = %s AND user_id = %s",
-            (file_id, user_id)
-        )
+        if user_id is not None:
+            cur.execute(
+                "SELECT filename FROM file_metadata WHERE id = %s AND user_id = %s",
+                (file_id, user_id)
+            )
+        else:
+            cur.execute(
+                "SELECT filename FROM file_metadata WHERE id = %s",
+                (file_id,)
+            )
         result = cur.fetchone()
         
         if not result:
